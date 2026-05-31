@@ -1,0 +1,451 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HTTP Request → Python Requests Converter</title>
+
+<style>
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+body{
+    font-family:Segoe UI,sans-serif;
+    background:#0f172a;
+    color:white;
+    padding:20px;
+}
+
+.container{
+    max-width:1400px;
+    margin:auto;
+}
+
+h1{
+    text-align:center;
+    margin-bottom:20px;
+}
+
+.grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:20px;
+}
+
+.card{
+    background:#1e293b;
+    border-radius:12px;
+    padding:15px;
+}
+
+textarea{
+    width:100%;
+    height:500px;
+    resize:vertical;
+    border:none;
+    outline:none;
+    border-radius:8px;
+    padding:12px;
+    background:#020617;
+    color:#fff;
+    font-family:Consolas,monospace;
+}
+
+.buttons{
+    margin:20px 0;
+    text-align:center;
+}
+
+button{
+    border:none;
+    padding:12px 20px;
+    border-radius:8px;
+    cursor:pointer;
+    margin:0 5px;
+    font-weight:bold;
+}
+
+.convert{
+    background:#2563eb;
+    color:white;
+}
+
+.copy{
+    background:#16a34a;
+    color:white;
+}
+
+.clear{
+    background:#dc2626;
+    color:white;
+}
+
+.badge{
+    display:inline-block;
+    padding:5px 10px;
+    border-radius:999px;
+    background:#334155;
+    margin-bottom:10px;
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+
+<h1>HTTP Request → Python Requests</h1>
+
+<div class="buttons">
+    <button class="convert" onclick="convertRequest()">Convert</button>
+    <button class="copy" onclick="copyResult()">Copy</button>
+    <button class="clear" onclick="clearAll()">Clear</button>
+</div>
+
+<div class="grid">
+
+<div class="card">
+<div id="methodBadge" class="badge">METHOD: -</div>
+<textarea
+    id="input"
+    oninput="convertRequest()"
+></textarea>
+</div>
+
+<div class="card">
+<div class="badge">Python Output</div>
+<textarea id="output"></textarea>
+</div>
+
+</div>
+</div>
+
+<script>
+
+function pyString(value){
+    return JSON.stringify(value);
+}
+
+function pyFormat(obj, indent=0){
+
+    const space = " ".repeat(indent);
+
+    if(Array.isArray(obj)){
+        let out = "[\n";
+
+        obj.forEach((v,i)=>{
+            out += " ".repeat(indent+4) + pyFormat(v, indent+4);
+
+            if(i !== obj.length-1)
+                out += ",";
+
+            out += "\n";
+        });
+
+        out += space + "]";
+        return out;
+    }
+
+    if(obj && typeof obj === "object"){
+
+        let out = "{\n";
+
+        let entries = Object.entries(obj);
+
+        entries.forEach(([k,v],i)=>{
+
+            out +=
+                " ".repeat(indent+4) +
+                pyString(k) +
+                ": " +
+                pyFormat(v, indent+4);
+
+            if(i !== entries.length-1)
+                out += ",";
+
+            out += "\n";
+        });
+
+        out += space + "}";
+
+        return out;
+    }
+
+    if(typeof obj === "string")
+        return pyString(obj);
+
+    if(typeof obj === "boolean")
+        return obj ? "True" : "False";
+
+    if(obj === null)
+        return "None";
+
+    return String(obj);
+}
+
+function deepParse(value){
+
+    if(typeof value !== "string"){
+        return value;
+    }
+
+    const text = value.trim();
+
+    if(
+        !(text.startsWith("{") && text.endsWith("}")) &&
+        !(text.startsWith("[") && text.endsWith("]"))
+    ){
+        return value;
+    }
+
+    try{
+
+        let parsed = JSON.parse(text);
+
+        return walk(parsed);
+
+    }catch{
+
+        return value;
+
+    }
+}
+
+function walk(obj){
+
+    if(Array.isArray(obj)){
+
+        return obj.map(item => {
+
+            if(typeof item === "string"){
+
+                return deepParse(item);
+
+            }
+
+            return walk(item);
+
+        });
+
+    }
+
+    if(obj && typeof obj === "object"){
+
+        const result = {};
+
+        for(const [key,value] of Object.entries(obj)){
+
+            if(typeof value === "string"){
+
+                result[key] = deepParse(value);
+
+            }else{
+
+                result[key] = walk(value);
+
+            }
+        }
+
+        return result;
+    }
+
+    return obj;
+}
+
+function parseBody(body){
+
+    const result = {};
+
+    const regex = /([^=&]+)=([^&]*)/g;
+
+    let match;
+
+    while((match = regex.exec(body)) !== null){
+
+        const key = decodeURIComponent(match[1]);
+
+        let value = decodeURIComponent(match[2]);
+
+        value = deepParse(value);
+
+        result[key] = value;
+    }
+
+    return result;
+}
+
+function convertRequest(){
+
+    const raw =
+        document.getElementById("input")
+        .value
+        .trim();
+
+    if(!raw){
+        alert("Paste request first");
+        return;
+    }
+
+    const split =
+        raw.match(/\r?\n\r?\n/);
+
+    let head = raw;
+    let body = "";
+
+    if(split){
+
+        const idx =
+            raw.search(/\r?\n\r?\n/);
+
+        head = raw.slice(0, idx);
+
+        body =
+            raw.slice(
+                idx + split[0].length
+            );
+    }
+
+    const lines =
+        head.split(/\r?\n/);
+
+    const requestLine =
+        lines[0];
+
+    const parts =
+        requestLine.split(" ");
+
+    const method =
+        parts[0].toUpperCase();
+
+    const path =
+        parts[1] || "/";
+
+    document
+        .getElementById("methodBadge")
+        .innerText =
+        "METHOD: " + method;
+
+    let host = "";
+
+    const headers = {};
+
+    for(let i=1;i<lines.length;i++){
+
+        const line = lines[i];
+
+        const idx =
+            line.indexOf(":");
+
+        if(idx === -1)
+            continue;
+
+        const key =
+            line.slice(0, idx).trim();
+
+        const value =
+            line.slice(idx+1).trim();
+
+        if(
+            key.toLowerCase() ===
+            "host"
+        ){
+            host = value;
+            continue;
+        }
+
+        if(
+            key.toLowerCase() ===
+            "content-length"
+        ){
+            continue;
+        }
+
+        headers[key] = deepParse(value);
+    }
+
+    const url =
+        "https://" +
+        host +
+        path;
+
+    let code =
+        "import requests\n\n";
+
+    code +=
+        "headers = " +
+        pyFormat(headers) +
+        "\n\n";
+
+    if(body.trim()){
+
+        const data =
+            parseBody(body);
+
+        code +=
+            "data = " +
+            pyFormat(data) +
+            "\n\n";
+
+        code +=
+`response = requests.${method.toLowerCase()}(
+    ${JSON.stringify(url)},
+    headers=headers,
+    data=data
+)
+
+print(response.status_code)
+print(response.text)
+`;
+    }
+    else{
+
+        code +=
+`response = requests.${method.toLowerCase()}(
+    ${JSON.stringify(url)},
+    headers=headers
+)
+
+print(response.status_code)
+print(response.text)
+`;
+    }
+
+    document
+        .getElementById("output")
+        .value = code;
+}
+
+function copyResult(){
+
+    const output =
+        document.getElementById("output");
+
+    output.select();
+
+    navigator.clipboard
+        .writeText(output.value);
+
+    alert("Copied");
+}
+
+function clearAll(){
+
+    document
+        .getElementById("input")
+        .value = "";
+
+    document
+        .getElementById("output")
+        .value = "";
+
+    document
+        .getElementById("methodBadge")
+        .innerText = "METHOD: -";
+}
+
+</script>
+
+</body>
+</html>
